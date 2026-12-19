@@ -25,9 +25,9 @@
     display: flex; gap: 14px; justify-content: center; align-items: flex-start;
     padding: 10px; flex-wrap: wrap; max-width: 1280px; margin: 0 auto;
   }
-  #stage { position: relative; flex: 1 1 640px; max-width: 980px; }
+  #stage { position: relative; flex: 1 1 640px; max-width: 980px; min-width: min(320px, 100%); width: 100%; }
   canvas {
-    width: 100%; aspect-ratio: 960 / 600; display: block; border-radius: 16px;
+    width: 100%; height: auto; aspect-ratio: 960 / 600; display: block; min-height: 200px; border-radius: 16px;
     background: #160b33; border: 2px solid #5b3df0;
     box-shadow: 0 0 32px rgba(124, 77, 255, .55), inset 0 0 60px rgba(0,0,0,.5);
     touch-action: none;
@@ -157,7 +157,6 @@
 
 <footer>48h AI Multiplayer Game Jam · Theme: Chaos Together — 1-Link Instant Multiplayer · tag: iuiu-jam</footer>
 
-<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
 <script>
 "use strict";
 /* ================= 混沌交换局 Chaos Swap Party =================
@@ -204,8 +203,13 @@ function makeRoomCode() {
 var roomCode = roomFromHash();
 var hadRoomInHash = !!roomCode;
 if (!roomCode) roomCode = makeRoomCode();
-history.replaceState(null, "", "#room=" + roomCode);
-function inviteLink() { return location.origin + location.pathname + "#room=" + roomCode; }
+try { history.replaceState(null, "", "#room=" + roomCode); } catch (e) {}
+function inviteLink() {
+  var base = (location.origin && location.origin !== "null")
+    ? location.origin + location.pathname
+    : String(location.href || "").split("#")[0];
+  return base + "#room=" + roomCode;
+}
 document.getElementById("roomLink").value = inviteLink();
 document.getElementById("copyBtn").addEventListener("click", function () {
   var link = inviteLink(), btn = this;
@@ -216,7 +220,8 @@ document.getElementById("copyBtn").addEventListener("click", function () {
 });
 
 /* ---------------- game state (host owns the truth) ---------------- */
-var mode = "boot";            // "host" | "guest" | "solo"
+var mode = "solo";            // "host" | "guest" | "solo" (solo from frame 1; networking upgrades later)
+var netFailed = false;        // true once we give up on PeerJS (status wording only)
 var myId = "me";
 var players = {};             // id -> player (host sim / guest snapshot)
 var stars = [], meteors = [], particles = [];
@@ -495,7 +500,9 @@ function refreshStatus() {
   } else if (mode === "guest") {
     setStatus("🟢 已加入房间 <b>" + roomCode + "</b> · 真人 " + humans + " 人" + netNote);
   } else if (mode === "solo") {
-    setStatus("🟡 联机服务连不上，已降级为单人 + 机器人模式，照样能玩。" + netNote);
+    setStatus(netFailed
+      ? "🟡 联机服务连不上，单人 + 机器人模式，照样能玩。" + netNote
+      : "🟢 已开局（单人 + 机器人）· 房间 <b>" + roomCode + "</b><br>正在尝试联机，连上自动升级，邀请链接已可分享。" + netNote);
   }
 }
 
@@ -542,8 +549,14 @@ function applySnapshot(s) {
   lastEventLabel = label;
 }
 
-function startSolo(reason) {
+function startSolo(reason, force) {
   if (mode === "host" || mode === "guest") return;
+  if (mode === "solo" && !force && players.me) {
+    // already playing solo: just update the note, never reset the round
+    if (reason) { netFailed = true; netNote = "<br>" + reason; }
+    refreshStatus();
+    return;
+  }
   mode = "solo"; myId = "me";
   players = {}; players.me = newPlayer("me", myName, false);
   syncBots(); resetRound(); refreshStatus();
@@ -586,7 +599,7 @@ function setupPeer() {
         if (data && data.t === "state") { applySnapshot(data); refreshStatusThrottled(); }
       });
       conn.on("close", function () {
-        if (mode === "guest") { netNote = "<br>⚠️ 与房主断开，已切换为单人模式。"; mode = "boot"; startSolo(); }
+        if (mode === "guest") { netNote = "<br>⚠️ 与房主断开，已切换为单人模式。"; startSolo(null, true); }
       });
       conn.on("error", function () {
         if (!settled) { settled = true; clearTimeout(joinTimer); tryBecomeHost(hostPeerId); }
@@ -627,13 +640,39 @@ function setupPeer() {
       settled = true; clearTimeout(joinTimer);
       tryBecomeHost(hostPeerId);
     } else if (type === "unavailable-id" && mode !== "host" && mode !== "guest") {
-      // someone else hosts this room; join them instead
-      location.reload();
+      // someone else hosts this room; join them instead (no reload loop)
+      settled = true; clearTimeout(joinTimer);
+      joinExistingHost(hostPeerId);
     } else if (!settled && (type === "network" || type === "server-error" || type === "socket-error" || type === "browser-incompatible")) {
       settled = true; clearTimeout(joinTimer);
       startSolo("（联机服务暂时不可达）");
     }
   });
+}
+/* Join a room someone else already hosts (used when host id is taken). */
+function joinExistingHost(hostPeerId) {
+  try { if (peer) peer.destroy(); } catch (e) {}
+  try { peer = new Peer(); } catch (e) { startSolo("（联机初始化失败）"); return; }
+  var done = false;
+  peer.on("open", function (id) {
+    var conn = peer.connect(hostPeerId, { reliable: true });
+    hostConn = conn;
+    conn.on("open", function () {
+      if (done) return; done = true;
+      mode = "guest"; myId = id;
+      conn.send({ t: "hello", name: myName });
+      refreshStatus();
+    });
+    conn.on("data", function (data) {
+      if (data && data.t === "state") { applySnapshot(data); refreshStatusThrottled(); }
+    });
+    conn.on("close", function () {
+      if (mode === "guest") { netNote = "<br>⚠️ 与房主断开，已切换为单人模式。"; startSolo(null, true); }
+    });
+    conn.on("error", function () { if (!done) { done = true; startSolo("（加入房间失败）"); } });
+  });
+  peer.on("error", function () { if (!done && mode !== "guest") startSolo("（联机服务暂时不可达）"); });
+  setTimeout(function () { if (!done && mode !== "guest") startSolo("（联机超时）"); }, 7000);
 }
 function tryBecomeHost(hostPeerId) {
   // Re-register with the room's host id so the shared link keeps working.
@@ -660,7 +699,7 @@ function tryBecomeHost(hostPeerId) {
     });
   });
   peer.on("error", function (err) {
-    if (err && err.type === "unavailable-id") { location.reload(); }
+    if (err && err.type === "unavailable-id" && mode !== "host" && mode !== "guest") { joinExistingHost(hostPeerId); }
     else if (mode !== "host") startSolo("（联机服务暂时不可达）");
   });
   setTimeout(function () { if (mode !== "host" && mode !== "guest") startSolo("（联机超时）"); }, 7000);
@@ -725,6 +764,17 @@ nameInput.addEventListener("change", function () {
   if (mode === "guest" && hostConn && hostConn.open) hostConn.send({ t: "hello", name: myName });
   if (players[myId]) players[myId].name = myName;
 });
+
+/* Canvas: logical size is fixed 960x600; CSS scales it to the iframe.
+   Re-assert backing store on resize (only when it actually changed,
+   resetting width would clear the canvas). 0-size containers are fine:
+   CSS min-height + aspect-ratio keep it visible, sim uses logical coords. */
+function fitCanvas() {
+  if (canvas.width !== W) canvas.width = W;
+  if (canvas.height !== H) canvas.height = H;
+}
+window.addEventListener("resize", fitCanvas);
+fitCanvas();
 
 /* ---------------- rendering ---------------- */
 function drawStar(x, y, r, rot) {
@@ -997,13 +1047,25 @@ function frame(now) {
   updateHud();
 }
 
-/* boot: show something playable immediately, then wire up networking */
-players.me = newPlayer("me", myName, false);
-stars = []; for (var si = 0; si < STAR_COUNT; si++) stars.push(spawnStar());
-setStatus("正在连接联机服务…（连不上会自动变单人模式）");
+/* boot: playable solo+ bots from the very first frame; networking is an
+   async upgrade and can never block or blank the game. PeerJS is loaded
+   dynamically so a slow/blocked CDN in an iframe cannot stall boot. */
+startSolo();
+document.getElementById("roomLink").value = inviteLink();
 requestAnimationFrame(frame);
-setupPeer();
-setTimeout(function () { if (mode === "boot") startSolo("（联机超时）"); }, 12000);
+(function loadPeerAsync() {
+  if (typeof Peer !== "undefined") { setupPeer(); return; }
+  var done = false;
+  var sc = document.createElement("script");
+  sc.src = "https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js";
+  sc.async = true;
+  sc.onload = function () { if (!done) { done = true; setupPeer(); } };
+  sc.onerror = function () { if (!done) { done = true; startSolo("（PeerJS 脚本没加载成功）"); } };
+  setTimeout(function () {
+    if (!done && typeof Peer === "undefined") { done = true; startSolo("（联机超时）"); }
+  }, 10000);
+  document.head.appendChild(sc);
+})();
 </script>
 </body>
 </html>
