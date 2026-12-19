@@ -1,0 +1,879 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Chaos Together · 混沌大乱斗</title>
+<meta name="description" content="1-Link Instant Multiplayer arena brawler. Open the link, share it, play together instantly.">
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+  body {
+    font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+    background: radial-gradient(1200px 700px at 50% -10%, #2a1454 0%, #12082b 55%, #070313 100%);
+    color: #f2ecff; min-height: 100vh; overflow-x: hidden;
+  }
+  header { text-align: center; padding: 14px 10px 6px; }
+  h1 {
+    font-size: clamp(26px, 5vw, 44px); letter-spacing: 2px; font-weight: 900;
+    background: linear-gradient(90deg, #ff4ecd, #ffb84d, #4dffd2, #4db8ff, #ff4ecd);
+    background-size: 300% 100%; -webkit-background-clip: text; background-clip: text; color: transparent;
+    animation: hue 6s linear infinite;
+  }
+  @keyframes hue { to { background-position: 300% 0; } }
+  .subtitle { color: #b9a8e8; font-size: 14px; margin-top: 2px; }
+  #layout {
+    display: flex; gap: 14px; justify-content: center; align-items: flex-start;
+    padding: 10px; flex-wrap: wrap; max-width: 1280px; margin: 0 auto;
+  }
+  #stage { position: relative; flex: 1 1 640px; max-width: 980px; }
+  canvas {
+    width: 100%; aspect-ratio: 960 / 600; display: block; border-radius: 16px;
+    background: #160b33; border: 2px solid #5b3df0;
+    box-shadow: 0 0 32px rgba(124, 77, 255, .55), inset 0 0 60px rgba(0,0,0,.5);
+    touch-action: none;
+  }
+  #eventBanner {
+    position: absolute; top: 12px; left: 50%; transform: translateX(-50%) scale(.8);
+    background: linear-gradient(90deg, #ff4ecd, #7c4dff); color: #fff; font-weight: 800;
+    padding: 8px 22px; border-radius: 999px; font-size: clamp(15px, 2.6vw, 22px);
+    opacity: 0; pointer-events: none; transition: all .25s; white-space: nowrap;
+    box-shadow: 0 0 24px rgba(255,78,205,.8); z-index: 5;
+  }
+  #eventBanner.show { opacity: 1; transform: translateX(-50%) scale(1); }
+  #timerBar {
+    position: absolute; top: 0; left: 0; height: 6px; border-radius: 3px;
+    background: linear-gradient(90deg, #4dffd2, #ffb84d, #ff4ecd); width: 100%; z-index: 4;
+    transition: width .2s linear;
+  }
+  #results {
+    position: absolute; inset: 0; display: none; flex-direction: column; align-items: center;
+    justify-content: center; background: rgba(10, 4, 30, .82); border-radius: 16px; z-index: 6;
+    text-align: center; padding: 20px;
+  }
+  #results.show { display: flex; }
+  #results h2 { font-size: clamp(24px, 4vw, 38px); margin-bottom: 12px; }
+  #results ol { list-style: none; font-size: clamp(16px, 2.6vw, 22px); line-height: 1.9; }
+  #side { flex: 0 1 270px; min-width: 240px; display: flex; flex-direction: column; gap: 12px; }
+  .card {
+    background: rgba(38, 20, 84, .72); border: 1px solid #5b3df0; border-radius: 14px;
+    padding: 14px; box-shadow: 0 0 18px rgba(91,61,240,.35);
+  }
+  .card h3 { font-size: 15px; color: #cdbfff; margin-bottom: 8px; letter-spacing: 1px; }
+  #status { font-size: 13px; color: #9fe8d4; line-height: 1.6; word-break: break-all; }
+  #roomLink {
+    width: 100%; background: #0d0622; color: #8be9ff; border: 1px solid #3d2a8f;
+    border-radius: 8px; padding: 8px; font-size: 12px; margin-bottom: 8px;
+  }
+  button {
+    background: linear-gradient(90deg, #ff4ecd, #7c4dff); color: #fff; border: none;
+    border-radius: 10px; padding: 10px 16px; font-size: 15px; font-weight: 700; cursor: pointer;
+    width: 100%; transition: transform .1s, filter .1s;
+  }
+  button:hover { filter: brightness(1.15); } button:active { transform: scale(.97); }
+  #nameInput {
+    width: 100%; background: #0d0622; color: #fff; border: 1px solid #3d2a8f;
+    border-radius: 8px; padding: 8px; font-size: 14px;
+  }
+  #board { list-style: none; font-size: 15px; line-height: 2; }
+  #board li { display: flex; justify-content: space-between; gap: 8px; }
+  .dot { display: inline-block; width: 12px; height: 12px; border-radius: 50%; margin-right: 7px; vertical-align: -1px; }
+  .me { color: #ffe27a; font-weight: 800; }
+  #clock { font-size: 34px; font-weight: 900; text-align: center; color: #4dffd2; text-shadow: 0 0 16px rgba(77,255,210,.7); }
+  .hint { font-size: 13px; color: #b9a8e8; line-height: 1.8; }
+  kbd { background: #2c1a63; border: 1px solid #5b3df0; border-radius: 5px; padding: 0 6px; font-size: 12px; }
+  #touchUI { display: none; }
+  @media (pointer: coarse) {
+    #touchUI { display: block; }
+    #joyBase {
+      position: fixed; left: 22px; bottom: 26px; width: 124px; height: 124px; border-radius: 50%;
+      background: rgba(124,77,255,.18); border: 2px solid rgba(160,130,255,.6); z-index: 20; touch-action: none;
+    }
+    #joyKnob {
+      position: absolute; left: 50%; top: 50%; width: 54px; height: 54px; border-radius: 50%;
+      background: radial-gradient(circle at 35% 35%, #d9c8ff, #7c4dff); transform: translate(-50%,-50%);
+    }
+    #dashBtn {
+      position: fixed; right: 26px; bottom: 40px; width: 92px; height: 92px; border-radius: 50%;
+      font-size: 17px; z-index: 20; touch-action: none;
+    }
+  }
+  footer { text-align: center; color: #6f5bb5; font-size: 12px; padding: 8px 10px 22px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>CHAOS TOGETHER</h1>
+  <div class="subtitle">混沌大乱斗 · 1-Link Instant Multiplayer —— 打开链接，分享链接，立刻开打！</div>
+</header>
+
+<div id="layout">
+  <div id="stage">
+    <div id="timerBar"></div>
+    <canvas id="game" width="960" height="600"></canvas>
+    <div id="eventBanner"></div>
+    <div id="results">
+      <h2 id="resultsTitle">🏆 本局结算</h2>
+      <ol id="resultsList"></ol>
+      <p class="hint" id="resultsHint">下一局马上开始…</p>
+    </div>
+  </div>
+
+  <div id="side">
+    <div class="card">
+      <div id="clock">90</div>
+      <div id="status">正在连接…</div>
+    </div>
+    <div class="card">
+      <h3>🔗 邀请朋友（点开即同房）</h3>
+      <input id="roomLink" readonly value="">
+      <button id="copyBtn">复制邀请链接</button>
+    </div>
+    <div class="card">
+      <h3>✏️ 你的名字</h3>
+      <input id="nameInput" maxlength="10" value="">
+    </div>
+    <div class="card">
+      <h3>🏅 排行榜</h3>
+      <ol id="board"></ol>
+    </div>
+    <div class="card hint">
+      <h3>🎮 玩法</h3>
+      <kbd>WASD</kbd>/<kbd>方向键</kbd> 移动，<kbd>空格</kbd> 冲刺撞人！<br>
+      ⭐ 抢星星 +10 分<br>
+      💥 冲刺撞中对手：你 +5，对手 -5 并眩晕<br>
+      🌀 每 15 秒随机混沌事件：控制反转 / 全员加速 / 陨石雨 / 位置交换 / 星星雨 / 巨人小人<br>
+      ⏱️ 90 秒一局，分高者胜。没朋友时机器人陪你打，朋友进来机器人自动让位。
+    </div>
+  </div>
+</div>
+
+<div id="touchUI">
+  <div id="joyBase"><div id="joyKnob"></div></div>
+  <button id="dashBtn">冲刺!</button>
+</div>
+
+<footer>48h AI Multiplayer Game Jam · Theme: Chaos Together — 1-Link Instant Multiplayer · tag: iuiu-jam</footer>
+
+<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script>
+"use strict";
+/* ================= Chaos Together · 混沌大乱斗 =================
+   Host-authoritative P2P via PeerJS. 1-link: the room code lives in
+   the URL hash; opening the link joins that room, no login, no lobby.
+   Solo fallback: bots fill the arena; if PeerJS is unreachable the
+   game still runs fully offline against bots.                      */
+
+var W = 960, H = 600, ROUND_TIME = 90, MAX_PLAYERS = 6, STAR_COUNT = 5;
+var COLORS = ["#ff4ecd", "#4dffd2", "#ffb84d", "#4db8ff", "#b84dff", "#ff5a5a", "#8dff4d", "#ffe74d"];
+var BOT_NAMES = ["机器人·阿混", "机器人·小沌", "机器人·星仔", "机器人·冲冲", "机器人·团团", "机器人·闹闹"];
+var FUN_NAMES = ["混沌小子", "星星猎手", "冲刺王", "团子", "夜猫子", "闪电侠", "大乱斗家", "快乐源泉"];
+
+var canvas = document.getElementById("game");
+var ctx = canvas.getContext("2d");
+var statusEl = document.getElementById("status");
+var clockEl = document.getElementById("clock");
+var boardEl = document.getElementById("board");
+var bannerEl = document.getElementById("eventBanner");
+var timerBarEl = document.getElementById("timerBar");
+var resultsEl = document.getElementById("results");
+var resultsListEl = document.getElementById("resultsList");
+var nameInput = document.getElementById("nameInput");
+
+function rand(a, b) { return a + Math.random() * (b - a); }
+function clamp(v, a, b) { return v < a ? a : (v > b ? b : v); }
+function dist2(ax, ay, bx, by) { var dx = ax - bx, dy = ay - by; return dx * dx + dy * dy; }
+function pick(arr) { return arr[Math.floor(Math.random() * arr.length)]; }
+
+var myName = pick(FUN_NAMES) + Math.floor(rand(10, 99));
+nameInput.value = myName;
+
+/* ---------------- room / identity ---------------- */
+function roomFromHash() {
+  var m = /room=([A-Za-z0-9_-]{4,24})/.exec(location.hash || "");
+  return m ? m[1] : null;
+}
+function makeRoomCode() {
+  var s = "", chars = "abcdefghjkmnpqrstuvwxyz23456789";
+  for (var i = 0; i < 6; i++) s += chars[Math.floor(Math.random() * chars.length)];
+  return s;
+}
+var roomCode = roomFromHash();
+var hadRoomInHash = !!roomCode;
+if (!roomCode) roomCode = makeRoomCode();
+history.replaceState(null, "", "#room=" + roomCode);
+function inviteLink() { return location.origin + location.pathname + "#room=" + roomCode; }
+document.getElementById("roomLink").value = inviteLink();
+document.getElementById("copyBtn").addEventListener("click", function () {
+  var link = inviteLink(), btn = this;
+  function done() { btn.textContent = "✅ 已复制，发给朋友吧！"; setTimeout(function () { btn.textContent = "复制邀请链接"; }, 2200); }
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(link).then(done, function () { window.prompt("复制这个链接：", link); });
+  } else { window.prompt("复制这个链接：", link); }
+});
+
+/* ---------------- game state (host owns the truth) ---------------- */
+var mode = "boot";            // "host" | "guest" | "solo"
+var myId = "me";
+var players = {};             // id -> player (host sim / guest snapshot)
+var stars = [], meteors = [], particles = [];
+var phase = "playing";        // "playing" | "results"
+var timeLeft = ROUND_TIME, resultsLeft = 0, eventTimer = 12;
+var activeEvent = null;       // {kind, label, until}
+var simNow = 0;
+
+function newPlayer(id, name, isBot) {
+  var used = Object.keys(players).map(function (k) { return players[k].color; });
+  var color = COLORS.filter(function (c) { return used.indexOf(c) < 0; })[0] || pick(COLORS);
+  return {
+    id: id, name: name, bot: !!isBot, color: color,
+    x: rand(90, W - 90), y: rand(90, H - 90), vx: 0, vy: 0,
+    faceX: 1, faceY: 0, score: 0, scale: 1,
+    input: { x: 0, y: 0 }, dashQueued: false,
+    dashTime: 0, dashCd: 0, stun: 0, hitFlash: 0,
+    botTarget: null, botThink: 0, dx: 0, dy: 0  // dx/dy = display pos (guest smoothing)
+  };
+}
+function playerList() { return Object.keys(players).map(function (k) { return players[k]; }); }
+
+function spawnStar() { return { x: rand(50, W - 50), y: rand(50, H - 50), pulse: rand(0, 6.28) }; }
+function resetRound() {
+  playerList().forEach(function (p) {
+    p.score = 0; p.x = rand(90, W - 90); p.y = rand(90, H - 90);
+    p.vx = 0; p.vy = 0; p.stun = 0; p.scale = 1; p.dashCd = 0;
+  });
+  stars = []; for (var i = 0; i < STAR_COUNT; i++) stars.push(spawnStar());
+  meteors = []; activeEvent = null; eventTimer = 12;
+  timeLeft = ROUND_TIME; phase = "playing";
+}
+
+/* Bots fill empty seats on the host; humans joining push bots out. */
+function syncBots() {
+  if (mode === "guest") return;
+  var humans = playerList().filter(function (p) { return !p.bot; }).length;
+  var bots = playerList().filter(function (p) { return p.bot; });
+  var wantBots = Math.max(0, MAX_PLAYERS - humans);
+  while (bots.length > wantBots) { var b = bots.pop(); delete players[b.id]; }
+  while (bots.length < wantBots) {
+    var id = "bot" + Math.random().toString(36).slice(2, 8);
+    var usedNames = playerList().map(function (p) { return p.name; });
+    var name = BOT_NAMES.filter(function (n) { return usedNames.indexOf(n) < 0; })[0] || "机器人";
+    players[id] = newPlayer(id, name, true);
+    bots.push(players[id]);
+  }
+}
+
+/* ---------------- chaos events ---------------- */
+var EVENTS = [
+  { kind: "invert", label: "🌀 控制反转！方向全反了！", dur: 8 },
+  { kind: "turbo",  label: "🚀 全员加速！冲冲冲！", dur: 8 },
+  { kind: "meteor", label: "☄️ 陨石雨！快躲开红圈！", dur: 8 },
+  { kind: "swap",   label: "🔀 位置大交换！", dur: 0 },
+  { kind: "starrain", label: "🌟 星星雨！满地都是分！", dur: 0 },
+  { kind: "sizes",  label: "🎈 巨人小人！体型随机！", dur: 9 }
+];
+function fireEvent() {
+  var ev = pick(EVENTS);
+  activeEvent = { kind: ev.kind, label: ev.label, until: simNow + ev.dur };
+  showBanner(ev.label);
+  if (ev.kind === "swap") {
+    var ps = playerList(), spots = ps.map(function (p) { return { x: p.x, y: p.y }; });
+    for (var i = spots.length - 1; i > 0; i--) {
+      var j = Math.floor(Math.random() * (i + 1)), t = spots[i]; spots[i] = spots[j]; spots[j] = t;
+    }
+    ps.forEach(function (p, i) { p.x = spots[i].x; p.y = spots[i].y; burst(p.x, p.y, p.color, 14); });
+  }
+  if (ev.kind === "starrain") { for (var k = 0; k < 8; k++) stars.push(spawnStar()); }
+  if (ev.kind === "sizes") {
+    playerList().forEach(function (p) { p.scale = pick([0.6, 0.75, 1.35, 1.6]); });
+  }
+}
+var bannerTimeout = null;
+function showBanner(text) {
+  bannerEl.textContent = text;
+  bannerEl.classList.add("show");
+  clearTimeout(bannerTimeout);
+  bannerTimeout = setTimeout(function () { bannerEl.classList.remove("show"); }, 2600);
+}
+function burst(x, y, color, n) {
+  for (var i = 0; i < n; i++) {
+    var a = rand(0, 6.283), sp = rand(40, 220);
+    particles.push({ x: x, y: y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, life: rand(.3, .7), color: color });
+  }
+}
+
+/* ---------------- host simulation ---------------- */
+function botThink(p, dt) {
+  p.botThink -= dt;
+  if (p.botThink <= 0) {
+    p.botThink = rand(.25, .6);
+    var best = null, bd = 1e18;
+    stars.forEach(function (s) { var d = dist2(p.x, p.y, s.x, s.y); if (d < bd) { bd = d; best = s; } });
+    // sometimes chase a nearby rival to bonk them instead
+    var rival = null, rd = 1e18;
+    playerList().forEach(function (q) {
+      if (q === p) return;
+      var d = dist2(p.x, p.y, q.x, q.y);
+      if (d < rd) { rd = d; rival = q; }
+    });
+    if (rival && rd < 170 * 170 && Math.random() < 0.45) p.botTarget = { x: rival.x, y: rival.y, rival: rival };
+    else if (best) p.botTarget = { x: best.x, y: best.y, rival: null };
+    else p.botTarget = { x: rand(80, W - 80), y: rand(80, H - 80), rival: null };
+  }
+  if (p.botTarget) {
+    var tx = p.botTarget.rival ? p.botTarget.rival.x : p.botTarget.x;
+    var ty = p.botTarget.rival ? p.botTarget.rival.y : p.botTarget.y;
+    var dx = tx - p.x, dy = ty - p.y, len = Math.hypot(dx, dy) || 1;
+    p.input.x = dx / len; p.input.y = dy / len;
+    if (len < 150 && len > 40 && p.dashCd <= 0 && Math.random() < 0.03) p.dashQueued = true;
+    // flee meteor target zones
+    meteors.forEach(function (m) {
+      if (dist2(p.x, p.y, m.x, m.y) < 110 * 110) {
+        var fx = p.x - m.x, fy = p.y - m.y, fl = Math.hypot(fx, fy) || 1;
+        p.input.x = fx / fl; p.input.y = fy / fl;
+      }
+    });
+  }
+}
+
+function simulate(dt) {
+  simNow += dt;
+  if (phase === "results") {
+    resultsLeft -= dt;
+    if (resultsLeft <= 0) resetRound();
+    return;
+  }
+  timeLeft -= dt;
+  if (timeLeft <= 0) { timeLeft = 0; phase = "results"; resultsLeft = 8; return; }
+
+  eventTimer -= dt;
+  if (eventTimer <= 0) { fireEvent(); eventTimer = 15; }
+  if (activeEvent && simNow > activeEvent.until) {
+    if (activeEvent.kind === "sizes") playerList().forEach(function (p) { p.scale = 1; });
+    activeEvent = null;
+  }
+  var invert = activeEvent && activeEvent.kind === "invert";
+  var turbo = activeEvent && activeEvent.kind === "turbo";
+
+  if (activeEvent && activeEvent.kind === "meteor" && Math.random() < dt * 2.2) {
+    meteors.push({ x: rand(60, W - 60), y: rand(60, H - 60), t: 0, warn: 0.9 });
+  }
+  meteors = meteors.filter(function (m) {
+    m.t += dt;
+    if (m.t >= m.warn) {
+      burst(m.x, m.y, "#ff8a4d", 26);
+      playerList().forEach(function (p) {
+        if (dist2(p.x, p.y, m.x, m.y) < 68 * 68) {
+          p.stun = Math.max(p.stun, 1.1); p.score = Math.max(0, p.score - 10);
+          var dx = p.x - m.x, dy = p.y - m.y, l = Math.hypot(dx, dy) || 1;
+          p.vx += dx / l * 420; p.vy += dy / l * 420; p.hitFlash = .3;
+        }
+      });
+      return false;
+    }
+    return true;
+  });
+
+  var ps = playerList();
+  ps.forEach(function (p) {
+    if (p.bot) botThink(p, dt);
+    p.dashCd = Math.max(0, p.dashCd - dt);
+    p.dashTime = Math.max(0, p.dashTime - dt);
+    p.stun = Math.max(0, p.stun - dt);
+    p.hitFlash = Math.max(0, p.hitFlash - dt);
+
+    var ix = p.input.x, iy = p.input.y;
+    if (invert && !p.bot) { ix = -ix; iy = -iy; }
+    var il = Math.hypot(ix, iy);
+    if (il > 1) { ix /= il; iy /= il; }
+    if (il > 0.12) { p.faceX = ix; p.faceY = iy; }
+
+    if (p.dashQueued && p.dashCd <= 0 && p.stun <= 0) {
+      var dl = Math.hypot(p.faceX, p.faceY) || 1;
+      p.vx += p.faceX / dl * 640; p.vy += p.faceY / dl * 640;
+      p.dashTime = 0.2; p.dashCd = 2;
+    }
+    p.dashQueued = false;
+
+    var accel = (turbo ? 2600 : 1500) * (p.stun > 0 ? 0 : 1);
+    p.vx += ix * accel * dt; p.vy += iy * accel * dt;
+    var maxSpeed = turbo ? 460 : 300;
+    var sp = Math.hypot(p.vx, p.vy);
+    var cap = p.dashTime > 0 ? 760 : maxSpeed;
+    if (sp > cap) { var f = 1 - Math.min(1, dt * 6); p.vx *= f; p.vy *= f; }
+    var friction = Math.pow(0.0018, dt); // strong damping, snappy stops
+    if (il < 0.12 && p.dashTime <= 0) { p.vx *= friction; p.vy *= friction; }
+
+    p.x += p.vx * dt; p.y += p.vy * dt;
+    var r = 18 * p.scale;
+    if (p.x < r) { p.x = r; p.vx = Math.abs(p.vx) * .65; }
+    if (p.x > W - r) { p.x = W - r; p.vx = -Math.abs(p.vx) * .65; }
+    if (p.y < r) { p.y = r; p.vy = Math.abs(p.vy) * .65; }
+    if (p.y > H - r) { p.y = H - r; p.vy = -Math.abs(p.vy) * .65; }
+  });
+
+  // player vs player: shoving + dash bonks
+  for (var i = 0; i < ps.length; i++) for (var j = i + 1; j < ps.length; j++) {
+    var a = ps[i], b = ps[j];
+    var dx = b.x - a.x, dy = b.y - a.y;
+    var minD = 18 * a.scale + 18 * b.scale;
+    var d2 = dx * dx + dy * dy;
+    if (d2 < minD * minD && d2 > 0.01) {
+      var d = Math.sqrt(d2), nx = dx / d, ny = dy / d, overlap = (minD - d) / 2;
+      a.x -= nx * overlap; a.y -= ny * overlap;
+      b.x += nx * overlap; b.y += ny * overlap;
+      var aDash = a.dashTime > 0, bDash = b.dashTime > 0;
+      if (aDash && !bDash && b.stun <= 0) bonk(a, b, nx, ny);
+      else if (bDash && !aDash && a.stun <= 0) bonk(b, a, -nx, -ny);
+      else {
+        var push = 130;
+        a.vx -= nx * push * dt * 8; a.vy -= ny * push * dt * 8;
+        b.vx += nx * push * dt * 8; b.vy += ny * push * dt * 8;
+      }
+    }
+  }
+
+  // stars
+  stars = stars.filter(function (s) {
+    for (var i = 0; i < ps.length; i++) {
+      var p = ps[i];
+      if (p.stun <= 0 && dist2(p.x, p.y, s.x, s.y) < Math.pow(18 * p.scale + 14, 2)) {
+        p.score += 10; burst(s.x, s.y, "#ffe74d", 16);
+        return false;
+      }
+    }
+    return true;
+  });
+  while (stars.length < STAR_COUNT) stars.push(spawnStar());
+}
+function bonk(attacker, victim, nx, ny) {
+  victim.vx += nx * 560; victim.vy += ny * 560;
+  victim.stun = 1.0; victim.hitFlash = .35;
+  victim.score = Math.max(0, victim.score - 5);
+  attacker.score += 5;
+  burst(victim.x, victim.y, victim.color, 20);
+}
+
+/* ---------------- networking (PeerJS) ---------------- */
+var peer = null, hostConn = null, guestConns = {}; // host: peerId -> conn
+var netNote = "";
+
+function setStatus(html) { statusEl.innerHTML = html; }
+function refreshStatus() {
+  var humans = playerList().filter(function (p) { return !p.bot; }).length;
+  if (mode === "host") {
+    setStatus("🟢 你是房主 · 房间 <b>" + roomCode + "</b><br>真人 " + humans + " 人" +
+      (humans < 2 ? "，把邀请链接发给朋友，点开就同房！" : "，开打！") + netNote);
+  } else if (mode === "guest") {
+    setStatus("🟢 已加入房间 <b>" + roomCode + "</b> · 真人 " + humans + " 人" + netNote);
+  } else if (mode === "solo") {
+    setStatus("🟡 联机服务连不上，已降级为单人 + 机器人模式，照样能玩。" + netNote);
+  }
+}
+
+function snapshot() {
+  return {
+    t: "state", phase: phase, timeLeft: timeLeft, resultsLeft: resultsLeft,
+    event: activeEvent ? { label: activeEvent.label, kind: activeEvent.kind } : null,
+    players: playerList().map(function (p) {
+      return { id: p.id, name: p.name, bot: p.bot, color: p.color, x: Math.round(p.x), y: Math.round(p.y),
+               score: p.score, scale: p.scale, stun: p.stun > 0, dashCd: Math.round(p.dashCd * 10) / 10,
+               faceX: p.faceX, faceY: p.faceY, hit: p.hitFlash > 0 };
+    }),
+    stars: stars.map(function (s) { return { x: Math.round(s.x), y: Math.round(s.y) }; }),
+    meteors: meteors.map(function (m) { return { x: Math.round(m.x), y: Math.round(m.y), k: m.t / m.warn }; })
+  };
+}
+var lastEventLabel = "";
+function applySnapshot(s) {
+  phase = s.phase; timeLeft = s.timeLeft; resultsLeft = s.resultsLeft;
+  var seen = {};
+  s.players.forEach(function (sp) {
+    seen[sp.id] = true;
+    var p = players[sp.id];
+    if (!p) { p = players[sp.id] = newPlayer(sp.id, sp.name, sp.bot); p.dx = sp.x; p.dy = sp.y; }
+    p.name = sp.name; p.bot = sp.bot; p.color = sp.color;
+    p.x = sp.x; p.y = sp.y; p.score = sp.score; p.scale = sp.scale;
+    p.stun = sp.stun ? 1 : 0; p.dashCd = sp.dashCd;
+    p.faceX = sp.faceX; p.faceY = sp.faceY; p.hitFlash = sp.hit ? .2 : 0;
+  });
+  Object.keys(players).forEach(function (id) { if (!seen[id]) delete players[id]; });
+  stars = s.stars; meteors = s.meteors.map(function (m) { return { x: m.x, y: m.y, t: m.k, warn: 1 }; });
+  var label = s.event ? s.event.label : "";
+  if (label && label !== lastEventLabel) showBanner(label);
+  lastEventLabel = label;
+}
+
+function startSolo(reason) {
+  if (mode === "host" || mode === "guest") return;
+  mode = "solo"; myId = "me";
+  players = {}; players.me = newPlayer("me", myName, false);
+  syncBots(); resetRound(); refreshStatus();
+  if (reason) netNote = "<br>" + reason;
+  refreshStatus();
+}
+
+function becomeHost() {
+  if (mode === "host") return;
+  mode = "host"; myId = "host";
+  players = {}; players.host = newPlayer("host", myName, false);
+  syncBots(); resetRound(); refreshStatus();
+}
+
+function setupPeer() {
+  if (typeof Peer === "undefined") { startSolo("（PeerJS 脚本没加载成功）"); return; }
+  var hostPeerId = "chaosjam-" + roomCode;
+  try {
+    peer = hadRoomInHash ? new Peer() : new Peer(hostPeerId);
+  } catch (e) { startSolo("（联机初始化失败）"); return; }
+
+  var settled = false;
+  var joinTimer = setTimeout(function () {
+    if (!settled) { settled = true; tryBecomeHost(hostPeerId); }
+  }, 7000);
+
+  peer.on("open", function (id) {
+    if (hadRoomInHash) {
+      // try to join the room named in the link
+      var conn = peer.connect(hostPeerId, { reliable: true });
+      hostConn = conn;
+      conn.on("open", function () {
+        if (settled) return;
+        settled = true; clearTimeout(joinTimer);
+        mode = "guest"; myId = id;
+        conn.send({ t: "hello", name: myName });
+        refreshStatus();
+      });
+      conn.on("data", function (data) {
+        if (data && data.t === "state") { applySnapshot(data); refreshStatusThrottled(); }
+      });
+      conn.on("close", function () {
+        if (mode === "guest") { netNote = "<br>⚠️ 与房主断开，已切换为单人模式。"; mode = "boot"; startSolo(); }
+      });
+      conn.on("error", function () {
+        if (!settled) { settled = true; clearTimeout(joinTimer); tryBecomeHost(hostPeerId); }
+      });
+    } else {
+      settled = true; clearTimeout(joinTimer);
+      becomeHost();
+    }
+  });
+
+  peer.on("connection", function (conn) {
+    // someone joined our room
+    if (mode !== "host") { try { conn.close(); } catch (e) {} return; }
+    guestConns[conn.peer] = conn;
+    conn.on("data", function (data) {
+      if (!data) return;
+      if (data.t === "hello") {
+        if (!players[conn.peer]) players[conn.peer] = newPlayer(conn.peer, String(data.name || "玩家").slice(0, 10), false);
+        else players[conn.peer].name = String(data.name || "玩家").slice(0, 10);
+        syncBots(); refreshStatus();
+      } else if (data.t === "input" && players[conn.peer]) {
+        players[conn.peer].input.x = clamp(+data.x || 0, -1, 1);
+        players[conn.peer].input.y = clamp(+data.y || 0, -1, 1);
+        if (data.dash) players[conn.peer].dashQueued = true;
+      }
+    });
+    conn.on("close", function () {
+      delete guestConns[conn.peer];
+      delete players[conn.peer];
+      syncBots(); refreshStatus();
+    });
+  });
+
+  peer.on("error", function (err) {
+    var type = err && err.type;
+    if (type === "peer-unavailable" && !settled) {
+      // room in the link has no host yet -> we become the host of that room
+      settled = true; clearTimeout(joinTimer);
+      tryBecomeHost(hostPeerId);
+    } else if (type === "unavailable-id" && mode !== "host" && mode !== "guest") {
+      // someone else hosts this room; join them instead
+      location.reload();
+    } else if (!settled && (type === "network" || type === "server-error" || type === "socket-error" || type === "browser-incompatible")) {
+      settled = true; clearTimeout(joinTimer);
+      startSolo("（联机服务暂时不可达）");
+    }
+  });
+}
+function tryBecomeHost(hostPeerId) {
+  // Re-register with the room's host id so the shared link keeps working.
+  try { if (peer) peer.destroy(); } catch (e) {}
+  try { peer = new Peer(hostPeerId); } catch (e) { startSolo(); return; }
+  peer.on("open", function () { becomeHost(); });
+  peer.on("connection", function (conn) {
+    if (mode !== "host") { try { conn.close(); } catch (e) {} return; }
+    guestConns[conn.peer] = conn;
+    conn.on("data", function (data) {
+      if (!data) return;
+      if (data.t === "hello") {
+        if (!players[conn.peer]) players[conn.peer] = newPlayer(conn.peer, String(data.name || "玩家").slice(0, 10), false);
+        else players[conn.peer].name = String(data.name || "玩家").slice(0, 10);
+        syncBots(); refreshStatus();
+      } else if (data.t === "input" && players[conn.peer]) {
+        players[conn.peer].input.x = clamp(+data.x || 0, -1, 1);
+        players[conn.peer].input.y = clamp(+data.y || 0, -1, 1);
+        if (data.dash) players[conn.peer].dashQueued = true;
+      }
+    });
+    conn.on("close", function () {
+      delete guestConns[conn.peer]; delete players[conn.peer]; syncBots(); refreshStatus();
+    });
+  });
+  peer.on("error", function (err) {
+    if (err && err.type === "unavailable-id") { location.reload(); }
+    else if (mode !== "host") startSolo("（联机服务暂时不可达）");
+  });
+  setTimeout(function () { if (mode !== "host" && mode !== "guest") startSolo("（联机超时）"); }, 7000);
+}
+
+var lastStatusAt = 0;
+function refreshStatusThrottled() {
+  var now = Date.now();
+  if (now - lastStatusAt > 1500) { lastStatusAt = now; refreshStatus(); }
+}
+
+/* ---------------- input ---------------- */
+var keys = {}, joyVec = { x: 0, y: 0 }, dashPressed = false;
+window.addEventListener("keydown", function (e) {
+  if (document.activeElement === nameInput) return;
+  keys[e.key.toLowerCase()] = true;
+  if (e.key === " " || e.key === "Spacebar") { dashPressed = true; e.preventDefault(); }
+  if (e.key.indexOf("Arrow") === 0) e.preventDefault();
+});
+window.addEventListener("keyup", function (e) { keys[e.key.toLowerCase()] = false; });
+function readInput() {
+  var x = 0, y = 0;
+  if (keys["a"] || keys["arrowleft"]) x -= 1;
+  if (keys["d"] || keys["arrowright"]) x += 1;
+  if (keys["w"] || keys["arrowup"]) y -= 1;
+  if (keys["s"] || keys["arrowdown"]) y += 1;
+  if (x === 0 && y === 0) { x = joyVec.x; y = joyVec.y; }
+  var l = Math.hypot(x, y);
+  if (l > 1) { x /= l; y /= l; }
+  return { x: x, y: y };
+}
+/* touch joystick */
+(function () {
+  var base = document.getElementById("joyBase"), knob = document.getElementById("joyKnob");
+  var active = null;
+  function setKnob(dx, dy) { knob.style.transform = "translate(calc(-50% + " + dx + "px), calc(-50% + " + dy + "px))"; }
+  base.addEventListener("touchstart", function (e) { active = e.changedTouches[0].identifier; e.preventDefault(); }, { passive: false });
+  window.addEventListener("touchmove", function (e) {
+    for (var i = 0; i < e.changedTouches.length; i++) {
+      var t = e.changedTouches[i];
+      if (t.identifier !== active) continue;
+      var r = base.getBoundingClientRect();
+      var dx = t.clientX - (r.left + r.width / 2), dy = t.clientY - (r.top + r.height / 2);
+      var l = Math.hypot(dx, dy), max = 44;
+      if (l > max) { dx = dx / l * max; dy = dy / l * max; }
+      setKnob(dx, dy);
+      joyVec.x = dx / max; joyVec.y = dy / max;
+    }
+  }, { passive: false });
+  function end(e) {
+    for (var i = 0; i < e.changedTouches.length; i++) {
+      if (e.changedTouches[i].identifier === active) { active = null; joyVec.x = 0; joyVec.y = 0; setKnob(0, 0); }
+    }
+  }
+  window.addEventListener("touchend", end); window.addEventListener("touchcancel", end);
+  document.getElementById("dashBtn").addEventListener("touchstart", function (e) { dashPressed = true; e.preventDefault(); }, { passive: false });
+})();
+
+nameInput.addEventListener("change", function () {
+  myName = nameInput.value.trim().slice(0, 10) || myName;
+  nameInput.value = myName;
+  if (mode === "guest" && hostConn && hostConn.open) hostConn.send({ t: "hello", name: myName });
+  if (players[myId]) players[myId].name = myName;
+});
+
+/* ---------------- rendering ---------------- */
+function drawStar(x, y, r, rot) {
+  ctx.beginPath();
+  for (var i = 0; i < 10; i++) {
+    var rad = i % 2 === 0 ? r : r * 0.45;
+    var a = rot + i * Math.PI / 5 - Math.PI / 2;
+    var px = x + Math.cos(a) * rad, py = y + Math.sin(a) * rad;
+    if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+  }
+  ctx.closePath();
+}
+var bgDots = [];
+for (var bi = 0; bi < 90; bi++) bgDots.push({ x: rand(0, W), y: rand(0, H), r: rand(1, 2.6), a: rand(.15, .6) });
+
+function render(now) {
+  ctx.clearRect(0, 0, W, H);
+  var g = ctx.createRadialGradient(W / 2, H / 2, 80, W / 2, H / 2, 620);
+  g.addColorStop(0, "#241056"); g.addColorStop(1, "#12082e");
+  ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+  ctx.strokeStyle = "rgba(124,77,255,.16)"; ctx.lineWidth = 1;
+  for (var gx = 0; gx <= W; gx += 60) { ctx.beginPath(); ctx.moveTo(gx, 0); ctx.lineTo(gx, H); ctx.stroke(); }
+  for (var gy = 0; gy <= H; gy += 60) { ctx.beginPath(); ctx.moveTo(0, gy); ctx.lineTo(W, gy); ctx.stroke(); }
+  bgDots.forEach(function (d) {
+    ctx.globalAlpha = d.a * (0.7 + 0.3 * Math.sin(now / 700 + d.x));
+    ctx.fillStyle = "#cdbfff"; ctx.beginPath(); ctx.arc(d.x, d.y, d.r, 0, 6.283); ctx.fill();
+  });
+  ctx.globalAlpha = 1;
+  ctx.strokeStyle = "rgba(255,78,205,.5)"; ctx.lineWidth = 3;
+  ctx.beginPath(); ctx.arc(W / 2, H / 2, 90, 0, 6.283); ctx.stroke();
+
+  // meteor warnings
+  meteors.forEach(function (m) {
+    var k = m.warn ? m.t / m.warn : 1;
+    ctx.fillStyle = "rgba(255,60,60," + (0.12 + 0.25 * k) + ")";
+    ctx.beginPath(); ctx.arc(m.x, m.y, 68, 0, 6.283); ctx.fill();
+    ctx.strokeStyle = "#ff5a5a"; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.arc(m.x, m.y, 68 * (1 - k) + 6, 0, 6.283); ctx.stroke();
+    ctx.font = "26px sans-serif"; ctx.textAlign = "center";
+    ctx.fillText("☄️", m.x, m.y - 130 * (1 - k) - 10);
+  });
+
+  // stars
+  stars.forEach(function (s, i) {
+    var pulse = 1 + 0.18 * Math.sin(now / 220 + i * 1.7);
+    ctx.save();
+    ctx.shadowColor = "#ffe74d"; ctx.shadowBlur = 18;
+    ctx.fillStyle = "#ffe74d";
+    drawStar(s.x, s.y, 15 * pulse, now / 900 + i);
+    ctx.fill(); ctx.restore();
+  });
+
+  // particles
+  particles = particles.filter(function (pt) { return pt.life > 0; });
+  particles.forEach(function (pt) {
+    ctx.globalAlpha = Math.max(0, pt.life * 1.6);
+    ctx.fillStyle = pt.color;
+    ctx.beginPath(); ctx.arc(pt.x, pt.y, 3.4, 0, 6.283); ctx.fill();
+  });
+  ctx.globalAlpha = 1;
+
+  // players
+  playerList().forEach(function (p) {
+    var x = mode === "guest" ? p.dx : p.x;
+    var y = mode === "guest" ? p.dy : p.y;
+    var r = 18 * p.scale;
+    ctx.save();
+    ctx.shadowColor = p.color; ctx.shadowBlur = p.id === myId ? 26 : 14;
+    var pg = ctx.createRadialGradient(x - r * .35, y - r * .35, r * .2, x, y, r);
+    pg.addColorStop(0, "#ffffff"); pg.addColorStop(0.35, p.color); pg.addColorStop(1, p.color);
+    ctx.fillStyle = p.hitFlash > 0 ? "#ffffff" : pg;
+    ctx.beginPath(); ctx.arc(x, y, r, 0, 6.283); ctx.fill();
+    ctx.restore();
+    if (p.id === myId) {
+      ctx.strokeStyle = "#ffe27a"; ctx.lineWidth = 3;
+      ctx.beginPath(); ctx.arc(x, y, r + 5 + Math.sin(now / 200) * 1.6, 0, 6.283); ctx.stroke();
+    }
+    // eyes look toward facing
+    var ex = p.faceX * r * .32, ey = p.faceY * r * .32;
+    ctx.fillStyle = "#1a0b38";
+    if (p.stun > 0) {
+      ctx.font = "bold " + Math.round(r * .8) + "px sans-serif"; ctx.textAlign = "center";
+      ctx.fillText("× ×", x, y + r * .28);
+    } else {
+      ctx.beginPath(); ctx.arc(x + ex - r * .3, y + ey - r * .1, r * .13, 0, 6.283); ctx.fill();
+      ctx.beginPath(); ctx.arc(x + ex + r * .3, y + ey - r * .1, r * .13, 0, 6.283); ctx.fill();
+      ctx.strokeStyle = "#1a0b38"; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.arc(x + ex, y + ey + r * .18, r * .34, 0.15 * Math.PI, 0.85 * Math.PI); ctx.stroke();
+    }
+    // name + score
+    ctx.font = "bold 14px sans-serif"; ctx.textAlign = "center";
+    ctx.fillStyle = "rgba(0,0,0,.55)";
+    var label = (p.bot ? "🤖 " : "") + p.name + " · " + p.score;
+    var tw = ctx.measureText(label).width;
+    ctx.fillRect(x - tw / 2 - 6, y - r - 26, tw + 12, 19);
+    ctx.fillStyle = p.id === myId ? "#ffe27a" : "#fff";
+    ctx.fillText(label, x, y - r - 12);
+    // dash cooldown pip
+    if (p.id === myId) {
+      ctx.fillStyle = "rgba(255,255,255,.25)";
+      ctx.fillRect(x - 22, y + r + 8, 44, 5);
+      ctx.fillStyle = p.dashCd <= 0 ? "#4dffd2" : "#ffb84d";
+      ctx.fillRect(x - 22, y + r + 8, 44 * (1 - clamp(p.dashCd / 2, 0, 1)), 5);
+    }
+  });
+}
+
+/* ---------------- HUD ---------------- */
+var lastBoardHtml = "";
+function updateHud() {
+  clockEl.textContent = phase === "results" ? "🏆" : Math.ceil(timeLeft);
+  clockEl.style.color = timeLeft <= 10 && phase === "playing" ? "#ff5a5a" : "#4dffd2";
+  timerBarEl.style.width = (phase === "results" ? 0 : clamp(timeLeft / ROUND_TIME * 100, 0, 100)) + "%";
+  var sorted = playerList().slice().sort(function (a, b) { return b.score - a.score; });
+  var html = sorted.map(function (p, i) {
+    return "<li><span><span class=\"dot\" style=\"background:" + p.color + "\"></span>" +
+      (i === 0 ? "👑 " : "") + "<span class=\"" + (p.id === myId ? "me" : "") + "\">" +
+      escapeHtml(p.name) + (p.bot ? " 🤖" : "") + "</span></span><b>" + p.score + "</b></li>";
+  }).join("");
+  if (html !== lastBoardHtml) { boardEl.innerHTML = html; lastBoardHtml = html; }
+  if (phase === "results") {
+    resultsEl.classList.add("show");
+    document.getElementById("resultsTitle").textContent =
+      sorted.length && sorted[0].id === myId ? "🏆 你赢了！混沌之王！" : "🏆 本局结算";
+    resultsListEl.innerHTML = sorted.map(function (p, i) {
+      return "<li>" + ["🥇", "🥈", "🥉"][i] + " <span class=\"" + (p.id === myId ? "me" : "") + "\">" +
+        escapeHtml(p.name) + "</span> — " + p.score + " 分</li>";
+    }).join("");
+    document.getElementById("resultsHint").textContent =
+      "下一局 " + Math.ceil(resultsLeft) + " 秒后开始… 把链接发给朋友一起混沌！";
+  } else {
+    resultsEl.classList.remove("show");
+  }
+}
+function escapeHtml(s) {
+  return String(s).replace(/[&<>"']/g, function (c) {
+    return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
+  });
+}
+
+/* ---------------- main loop ---------------- */
+var lastFrame = performance.now(), lastBroadcast = 0, lastInputSend = 0;
+function frame(now) {
+  requestAnimationFrame(frame);
+  var dt = Math.min(0.05, (now - lastFrame) / 1000);
+  lastFrame = now;
+  particles.forEach(function (pt) { pt.x += pt.vx * dt; pt.y += pt.vy * dt; pt.life -= dt; });
+
+  var input = readInput();
+  if (mode === "host" || mode === "solo") {
+    var me = players[myId];
+    if (me) {
+      me.input.x = input.x; me.input.y = input.y;
+      if (dashPressed) me.dashQueued = true;
+    }
+    dashPressed = false;
+    simulate(dt);
+    if (mode === "host" && now - lastBroadcast > 50) {
+      lastBroadcast = now;
+      var snap = snapshot();
+      Object.keys(guestConns).forEach(function (id) {
+        var c = guestConns[id];
+        if (c.open) { try { c.send(snap); } catch (e) {} }
+      });
+    }
+  } else if (mode === "guest") {
+    // smooth display positions toward authoritative ones
+    playerList().forEach(function (p) {
+      var k = 1 - Math.pow(0.0001, dt);
+      p.dx += (p.x - p.dx) * k; p.dy += (p.y - p.dy) * k;
+    });
+    if (hostConn && hostConn.open && (now - lastInputSend > 50 || dashPressed)) {
+      lastInputSend = now;
+      try { hostConn.send({ t: "input", x: input.x, y: input.y, dash: dashPressed }); } catch (e) {}
+      dashPressed = false;
+    }
+  }
+  render(now);
+  updateHud();
+}
+
+/* boot: show something playable immediately, then wire up networking */
+players.me = newPlayer("me", myName, false);
+stars = []; for (var si = 0; si < STAR_COUNT; si++) stars.push(spawnStar());
+setStatus("正在连接联机服务…（连不上会自动变单人模式）");
+requestAnimationFrame(frame);
+setupPeer();
+setTimeout(function () { if (mode === "boot") startSolo("（联机超时）"); }, 12000);
+</script>
+</body>
+</html>
