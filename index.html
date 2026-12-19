@@ -115,6 +115,7 @@
       <h2 id="resultsTitle">🏆 本局结算</h2>
       <ol id="resultsList"></ol>
       <p class="hint" id="resultsHint">下一局马上开始…</p>
+      <p class="hint" id="lbNote" style="font-size:12px;opacity:.75"></p>
     </div>
   </div>
 
@@ -122,6 +123,7 @@
     <div class="card">
       <div id="clock">90</div>
       <div id="status">正在连接…</div>
+      <div id="lbStatus" style="font-size:12px;opacity:.75;margin-top:4px"></div>
     </div>
     <div class="card">
       <h3>🔗 邀请朋友（点开即同房）</h3>
@@ -861,6 +863,7 @@ function render(now) {
 /* ---------------- HUD ---------------- */
 var lastBoardHtml = "";
 function updateHud() {
+  lbPhaseTick();
   clockEl.textContent = phase === "results" ? "🏆" : Math.ceil(timeLeft);
   clockEl.style.color = timeLeft <= 10 && phase === "playing" ? "#ff5a5a" : "#4dffd2";
   timerBarEl.style.width = (phase === "results" ? 0 : clamp(timeLeft / ROUND_TIME * 100, 0, 100)) + "%";
@@ -889,6 +892,66 @@ function escapeHtml(s) {
   return String(s).replace(/[&<>"']/g, function (c) {
     return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
   });
+}
+
+/* ---------------- iuiu anti-cheat leaderboard (optional) ----------------
+   Only active when hosted on iuiu (host injects window.IUIU_CONFIG).
+   On GitHub Pages / local file there is no injection -> silently skipped.
+   Every step is fire-and-forget with try/catch: never blocks gameplay. */
+var lbGame = null, lbRunToken = null, lbReady = false, lbPrevPhase = null, lbHasConfig = false;
+function lbNote(text) {
+  try {
+    var a = document.getElementById("lbNote"); if (a) a.textContent = text;
+    var b = document.getElementById("lbStatus"); if (b) b.textContent = text;
+  } catch (e) {}
+}
+function lbStartRun() {
+  lbRunToken = null;
+  if (!lbReady || !lbGame) return;
+  try {
+    lbGame.leaderboards.startRun("global").then(function (run) {
+      lbRunToken = run && run.token ? run.token : null;
+    }).catch(function () { lbRunToken = null; });
+  } catch (e) { lbRunToken = null; }
+}
+function lbSubmitScore() {
+  if (!lbHasConfig) return; // not hosted on iuiu: fully silent
+  if (!lbReady || !lbGame) { lbNote("🏅 iuiu 排行榜未连接（本局分数未提交）"); return; }
+  var me = players[myId];
+  var score = me ? Math.max(0, Math.round(me.score)) : 0;
+  var token = lbRunToken; lbRunToken = null;
+  try {
+    lbGame.leaderboards.submit("global", score, token ? { runToken: token } : {})
+      .then(function () { lbNote("🏅 分数 " + score + " 已提交 iuiu 排行榜"); })
+      .catch(function () { lbNote("🏅 iuiu 排行榜提交失败（不影响游戏）"); });
+  } catch (e) { lbNote("🏅 iuiu 排行榜提交失败（不影响游戏）"); }
+}
+(function lbInit() {
+  try {
+    if (typeof window === "undefined" || !window.IUIU_CONFIG) return; // not on iuiu
+    lbHasConfig = true;
+    import("https://unpkg.com/@iuiu-game/sdk@0.1.4/dist/index.js").then(function (sdk) {
+      var sessionP = (window.iuiu && window.iuiu.getSession)
+        ? Promise.resolve().then(function () { return window.iuiu.getSession(); }).catch(function () { return undefined; })
+        : Promise.resolve(undefined);
+      return sessionP.then(function (session) {
+        var cfg = {};
+        for (var k in window.IUIU_CONFIG) cfg[k] = window.IUIU_CONFIG[k];
+        if (session) cfg.initialSession = session;
+        lbGame = sdk.createGameClient(cfg);
+        lbReady = true;
+        lbNote("🏅 iuiu 排行榜已连接");
+        if (phase === "playing") lbStartRun();
+      });
+    }).catch(function () { lbReady = false; lbNote("🏅 iuiu 排行榜未连接（不影响游戏）"); });
+  } catch (e) { lbReady = false; }
+})();
+/* Round lifecycle hooks, driven from updateHud's phase transitions. */
+function lbPhaseTick() {
+  if (phase === lbPrevPhase) return;
+  var prev = lbPrevPhase; lbPrevPhase = phase;
+  if (prev === "playing" && phase === "results") lbSubmitScore();
+  else if (phase === "playing") lbStartRun();
 }
 
 /* ---------------- main loop ---------------- */
