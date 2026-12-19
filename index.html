@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>Chaos Together · 混沌大乱斗</title>
+<title>混沌交换局 Chaos Swap Party</title>
 <meta name="description" content="1-Link Instant Multiplayer arena brawler. Open the link, share it, play together instantly.">
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
@@ -102,8 +102,8 @@
 </head>
 <body>
 <header>
-  <h1>CHAOS TOGETHER</h1>
-  <div class="subtitle">混沌大乱斗 · 1-Link Instant Multiplayer —— 打开链接，分享链接，立刻开打！</div>
+  <h1>CHAOS SWAP PARTY</h1>
+  <div class="subtitle">混沌交换局 · 1-Link Instant Multiplayer —— 撞人就交换位置！打开链接，分享链接，立刻开打！</div>
 </header>
 
 <div id="layout">
@@ -140,8 +140,9 @@
       <h3>🎮 玩法</h3>
       <kbd>WASD</kbd>/<kbd>方向键</kbd> 移动，<kbd>空格</kbd> 冲刺撞人！<br>
       ⭐ 抢星星 +10 分<br>
-      💥 冲刺撞中对手：你 +5，对手 -5 并眩晕<br>
-      🌀 每 15 秒随机混沌事件：控制反转 / 全员加速 / 陨石雨 / 位置交换 / 星星雨 / 巨人小人<br>
+      🔀 <b>核心玩法：冲刺撞中对手 = 两人位置瞬间互换！</b>你 +5，对手 -5 并眩晕<br>
+      💡 把对手换进陨石红圈、换走他脚下的星星堆、把自己换出包围圈——交换就是武器！<br>
+      🌀 每 15 秒随机混沌事件：控制反转 / 全员加速 / 陨石雨 / 全员大轮换 / 星星雨 / 巨人小人<br>
       ⏱️ 90 秒一局，分高者胜。没朋友时机器人陪你打，朋友进来机器人自动让位。
     </div>
   </div>
@@ -157,7 +158,8 @@
 <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
 <script>
 "use strict";
-/* ================= Chaos Together · 混沌大乱斗 =================
+/* ================= 混沌交换局 Chaos Swap Party =================
+   Core mechanic: dash-bonking a rival SWAPS your positions instantly.
    Host-authoritative P2P via PeerJS. 1-link: the room code lives in
    the URL hash; opening the link joins that room, no login, no lobby.
    Solo fallback: bots fill the arena; if PeerJS is unreachable the
@@ -216,6 +218,9 @@ var mode = "boot";            // "host" | "guest" | "solo"
 var myId = "me";
 var players = {};             // id -> player (host sim / guest snapshot)
 var stars = [], meteors = [], particles = [];
+var swapBeams = [], floaters = [];        // swap visual effects (local)
+var recentSwaps = [], swapSeq = 0;        // host: swaps to sync to guests
+var seenSwapSeq = 0;                      // guest: last swap fx applied
 var phase = "playing";        // "playing" | "results"
 var timeLeft = ROUND_TIME, resultsLeft = 0, eventTimer = 12;
 var activeEvent = null;       // {kind, label, until}
@@ -267,7 +272,7 @@ var EVENTS = [
   { kind: "invert", label: "🌀 控制反转！方向全反了！", dur: 8 },
   { kind: "turbo",  label: "🚀 全员加速！冲冲冲！", dur: 8 },
   { kind: "meteor", label: "☄️ 陨石雨！快躲开红圈！", dur: 8 },
-  { kind: "swap",   label: "🔀 位置大交换！", dur: 0 },
+  { kind: "swap",   label: "🔀 全员大轮换！所有人位置大洗牌！", dur: 0 },
   { kind: "starrain", label: "🌟 星星雨！满地都是分！", dur: 0 },
   { kind: "sizes",  label: "🎈 巨人小人！体型随机！", dur: 9 }
 ];
@@ -280,7 +285,7 @@ function fireEvent() {
     for (var i = spots.length - 1; i > 0; i--) {
       var j = Math.floor(Math.random() * (i + 1)), t = spots[i]; spots[i] = spots[j]; spots[j] = t;
     }
-    ps.forEach(function (p, i) { p.x = spots[i].x; p.y = spots[i].y; burst(p.x, p.y, p.color, 14); });
+    ps.forEach(function (p, i) { p.x = spots[i].x; p.y = spots[i].y; burst(p.x, p.y, p.color, 14); addFloater(p.x, p.y - 30, "轮换!", p.color); });
   }
   if (ev.kind === "starrain") { for (var k = 0; k < 8; k++) stars.push(spawnStar()); }
   if (ev.kind === "sizes") {
@@ -299,6 +304,15 @@ function burst(x, y, color, n) {
     var a = rand(0, 6.283), sp = rand(40, 220);
     particles.push({ x: x, y: y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, life: rand(.3, .7), color: color });
   }
+}
+function addFloater(x, y, text, color) {
+  floaters.push({ x: x, y: y, text: text, color: color || "#ffe27a", life: 0.9 });
+}
+/* Swap beam + particles + floater between the two swapped spots. */
+function swapFx(ax, ay, bx, by, ca, cb) {
+  swapBeams.push({ ax: ax, ay: ay, bx: bx, by: by, ca: ca, cb: cb, life: 0.45, max: 0.45 });
+  burst(ax, ay, ca, 18); burst(bx, by, cb, 18);
+  addFloater((ax + bx) / 2, (ay + by) / 2 - 24, "🔀 交换!", "#ffe27a");
 }
 
 /* ---------------- host simulation ---------------- */
@@ -445,12 +459,25 @@ function simulate(dt) {
   });
   while (stars.length < STAR_COUNT) stars.push(spawnStar());
 }
+/* CORE MECHANIC: dash-bonking a rival swaps your positions instantly.
+   Host-authoritative: judged here in the host sim; the swap event is
+   put in recentSwaps so guests replay the same fx from the snapshot. */
 function bonk(attacker, victim, nx, ny) {
-  victim.vx += nx * 560; victim.vy += ny * 560;
-  victim.stun = 1.0; victim.hitFlash = .35;
+  var ax = attacker.x, ay = attacker.y, vx = victim.x, vy = victim.y;
+  attacker.x = vx; attacker.y = vy;      // <-- the swap
+  victim.x = ax; victim.y = ay;
+  attacker.dashTime = 0;                 // dash ends on swap, no chain-bonk
+  attacker.vx *= 0.25; attacker.vy *= 0.25;
+  victim.vx = -nx * 170; victim.vy = -ny * 170;  // weak knockback (already swapped)
+  victim.stun = 1.0; victim.hitFlash = .35; attacker.hitFlash = .2;
   victim.score = Math.max(0, victim.score - 5);
   attacker.score += 5;
-  burst(victim.x, victim.y, victim.color, 20);
+  swapFx(ax, ay, vx, vy, attacker.color, victim.color);
+  recentSwaps.push({ seq: ++swapSeq, t: simNow, a: attacker.id, b: victim.id,
+                     ax: Math.round(ax), ay: Math.round(ay),
+                     bx: Math.round(vx), by: Math.round(vy),
+                     ca: attacker.color, cb: victim.color });
+  if (recentSwaps.length > 12) recentSwaps.shift();
 }
 
 /* ---------------- networking (PeerJS) ---------------- */
@@ -480,7 +507,8 @@ function snapshot() {
                faceX: p.faceX, faceY: p.faceY, hit: p.hitFlash > 0 };
     }),
     stars: stars.map(function (s) { return { x: Math.round(s.x), y: Math.round(s.y) }; }),
-    meteors: meteors.map(function (m) { return { x: Math.round(m.x), y: Math.round(m.y), k: m.t / m.warn }; })
+    meteors: meteors.map(function (m) { return { x: Math.round(m.x), y: Math.round(m.y), k: m.t / m.warn }; }),
+    swaps: recentSwaps.filter(function (w) { return simNow - w.t < 1.2; })
   };
 }
 var lastEventLabel = "";
@@ -498,6 +526,15 @@ function applySnapshot(s) {
   });
   Object.keys(players).forEach(function (id) { if (!seen[id]) delete players[id]; });
   stars = s.stars; meteors = s.meteors.map(function (m) { return { x: m.x, y: m.y, t: m.k, warn: 1 }; });
+  (s.swaps || []).forEach(function (w) {
+    if (w.seq <= seenSwapSeq) return;
+    seenSwapSeq = w.seq;
+    swapFx(w.ax, w.ay, w.bx, w.by, w.ca, w.cb);
+    [w.a, w.b].forEach(function (id) {
+      var p = players[id];
+      if (p) { p.dx = p.x; p.dy = p.y; }  // teleport display, don't slide across
+    });
+  });
   var label = s.event ? s.event.label : "";
   if (label && label !== lastEventLabel) showBanner(label);
   lastEventLabel = label;
@@ -747,6 +784,34 @@ function render(now) {
   });
   ctx.globalAlpha = 1;
 
+  // swap beams: twin glowing lines between the two swapped spots
+  swapBeams.forEach(function (bm) {
+    var a = Math.max(0, bm.life / bm.max);
+    var mx = (bm.ax + bm.bx) / 2, my = (bm.ay + bm.by) / 2 - 46 * a;
+    ctx.save();
+    ctx.globalAlpha = a;
+    ctx.lineCap = "round";
+    [[bm.ca, 7], ["#ffffff", 3], [bm.cb, 7]].forEach(function (pass, i) {
+      ctx.strokeStyle = pass[0]; ctx.lineWidth = pass[1] * a + 0.5;
+      ctx.shadowColor = pass[0]; ctx.shadowBlur = 16;
+      ctx.beginPath();
+      ctx.moveTo(bm.ax, bm.ay + (i - 1) * 7);
+      ctx.quadraticCurveTo(mx, my + (i - 1) * 7, bm.bx, bm.by + (i - 1) * 7);
+      ctx.stroke();
+    });
+    ctx.restore();
+  });
+  // floating texts (交换! etc.)
+  floaters.forEach(function (f) {
+    ctx.save();
+    ctx.globalAlpha = Math.max(0, Math.min(1, f.life * 1.8));
+    ctx.font = "bold 24px sans-serif"; ctx.textAlign = "center";
+    ctx.shadowColor = f.color; ctx.shadowBlur = 14;
+    ctx.fillStyle = f.color;
+    ctx.fillText(f.text, f.x, f.y);
+    ctx.restore();
+  });
+
   // players
   playerList().forEach(function (p) {
     var x = mode === "guest" ? p.dx : p.x;
@@ -833,6 +898,8 @@ function frame(now) {
   var dt = Math.min(0.05, (now - lastFrame) / 1000);
   lastFrame = now;
   particles.forEach(function (pt) { pt.x += pt.vx * dt; pt.y += pt.vy * dt; pt.life -= dt; });
+  swapBeams = swapBeams.filter(function (bm) { bm.life -= dt; return bm.life > 0; });
+  floaters = floaters.filter(function (f) { f.y -= 46 * dt; f.life -= dt; return f.life > 0; });
 
   var input = readInput();
   if (mode === "host" || mode === "solo") {
